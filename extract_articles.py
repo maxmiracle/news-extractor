@@ -20,7 +20,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
-import requests
+from curl_cffi import requests
+from curl_cffi.requests.exceptions import RequestException
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 
@@ -38,12 +39,10 @@ MONTHS = [
 
 HREF_DATE_RE = re.compile(r"/(\d{4})/([a-z]{3})/(\d{2})/(.+?)/?$")
 
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-    )
-}
+# The Guardian rejects plain `requests` calls with 403 based on the TLS
+# fingerprint, even when a browser User-Agent is supplied. curl_cffi
+# impersonates a real browser's TLS/JA3 fingerprint so the requests succeed.
+IMPERSONATE = "chrome"
 
 TAGS_TO_REMOVE = ("script", "style", "noscript", "svg", "source", "button", "input", "form", "gu-island")
 
@@ -82,11 +81,10 @@ def fetch(url: str, session: requests.Session, retries: int = 3) -> requests.Res
     last_error: Exception | None = None
     for attempt in range(1, retries + 1):
         try:
-            response = session.get(url, headers=HEADERS, timeout=30)
+            response = session.get(url, impersonate=IMPERSONATE, timeout=30)
             response.raise_for_status()
-            response.encoding = response.apparent_encoding or "utf-8"
             return response
-        except requests.RequestException as exc:
+        except RequestException as exc:
             last_error = exc
             LOG.warning("Attempt %d/%d failed for %s: %s", attempt, retries, url, exc)
             if attempt < retries:
